@@ -51,7 +51,8 @@ def get_all_satellites_for_test() -> list[AbstractSatellite]:
     return [
         agl.sat.Sentinel2(),
         agl.sat.Sentinel2(use_sr=False),
-        agl.sat.Sentinel1GRD(),
+        # Only the descending orbit: Sentinel-1 never images the sample field
+        # (Mato Grosso, ~-56.40, -11.20) on an ascending pass, so ascending is always empty.
         agl.sat.Sentinel1GRD(ascending=False),
     ]
 

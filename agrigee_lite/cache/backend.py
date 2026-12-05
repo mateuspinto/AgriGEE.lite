@@ -1167,6 +1167,11 @@ def store_sits_polars(
 ) -> int | None:
     if df.is_empty():
         return None
+    if "timestamp" not in df.columns:
+        # Date-independent products (e.g. MapBiomas transitions, mean layers) return one
+        # summary row with no timestamp. The cache is keyed on (job, timestamp), so these
+        # are not cached and are fetched fresh on every request.
+        return None
     if isinstance(engine, duckdb.DuckDBPyConnection):
         return _store_sits_duck_polars(
             engine, df, geometry, start_date, end_date, satellite, reducers, subsampling_max_pixels

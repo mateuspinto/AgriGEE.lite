@@ -14,6 +14,9 @@ from shapely.geometry import box
 
 import agrigee_lite as agl
 
+# Hits Earth Engine; skipped unless credentials are configured (see tests/conftest.py).
+pytestmark = pytest.mark.integration
+
 # Sorriso, MT — cerrado converted to soy, with a corn safrinha.
 FIELD_GEOMETRY = box(-55.86, -12.66, -55.82, -12.62)
 

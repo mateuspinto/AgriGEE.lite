@@ -18,7 +18,7 @@ from agrigee_lite.config import HIGH_VOLUME_ENDPOINT, USE_UVLOOP
 def ee_map_bands_and_doy(
     ee_img: ee.Image,
     ee_feature: ee.Feature,
-    pixel_size: int,
+    pixel_size: float,
     subsampling_max_pixels: ee.Number,
     reducer: ee.Reducer,
     single_image: bool = False,
@@ -36,7 +36,7 @@ def ee_map_bands_and_doy(
         Earth Engine image to process.
     ee_feature : ee.Feature
         Earth Engine feature providing the geometry for spatial reduction.
-    pixel_size : int
+    pixel_size : float
         Spatial resolution in meters for the reduction operation.
     subsampling_max_pixels : ee.Number
         Maximum number of pixels to include in the reduction.
@@ -69,7 +69,7 @@ def ee_map_bands_and_doy(
     return ee.Feature(None, ee_stats)
 
 
-def ee_map_valid_pixels(img: ee.Image, ee_geometry: ee.Geometry, pixel_size: int) -> ee.Image:
+def ee_map_valid_pixels(img: ee.Image, ee_geometry: ee.Geometry, pixel_size: float) -> ee.Image:
     """
     Add valid pixel count metadata to an Earth Engine image.
 
@@ -83,7 +83,7 @@ def ee_map_valid_pixels(img: ee.Image, ee_geometry: ee.Geometry, pixel_size: int
         Input Earth Engine image to analyze.
     ee_geometry : ee.Geometry
         Geometry defining the area of interest for pixel counting.
-    pixel_size : int
+    pixel_size : float
         Spatial resolution in meters for the pixel counting operation.
 
     Returns
@@ -241,7 +241,7 @@ def _build_feature_collection_payload(
     return {"type": "FeatureCollection", "features": features}
 
 
-def ee_img_to_numpy(ee_img: ee.Image, ee_geometry: ee.Geometry, scale: int) -> np.ndarray:
+def ee_img_to_numpy(ee_img: ee.Image, ee_geometry: ee.Geometry, scale: float) -> np.ndarray:
     """
     Convert an Earth Engine image to a NumPy array for local processing.
 
@@ -483,7 +483,7 @@ def ee_get_reducers(reducer_names: set[str] | None = None) -> ee.Reducer:  # noq
 
 
 def ee_filter_img_collection_invalid_pixels(
-    ee_img_collection: ee.ImageCollection, ee_geometry: ee.Geometry, pixel_size: int, min_valid_pixels: int = 20
+    ee_img_collection: ee.ImageCollection, ee_geometry: ee.Geometry, pixel_size: float, min_valid_pixels: int = 20
 ) -> ee.ImageCollection:
     """
     Filter an Earth Engine ImageCollection based on valid pixel count and temporal uniqueness.
@@ -498,7 +498,7 @@ def ee_filter_img_collection_invalid_pixels(
         Input Earth Engine ImageCollection to filter.
     ee_geometry : ee.Geometry
         Geometry defining the area of interest for pixel counting.
-    pixel_size : int
+    pixel_size : float
         Spatial resolution in meters for pixel counting operations.
     min_valid_pixels : int, optional
         Minimum number of valid pixels required per image, by default 20.
@@ -538,7 +538,7 @@ def ee_filter_img_collection_invalid_pixels(
     return ee_img_collection
 
 
-def ee_get_number_of_pixels(ee_geometry: ee.Geometry, subsampling_max_pixels: float, pixel_size: int) -> ee.Number:
+def ee_get_number_of_pixels(ee_geometry: ee.Geometry, subsampling_max_pixels: float, pixel_size: float) -> ee.Number:
     """
     Calculate the maximum number of pixels for Earth Engine reduction operations.
 
@@ -554,7 +554,7 @@ def ee_get_number_of_pixels(ee_geometry: ee.Geometry, subsampling_max_pixels: fl
         Maximum pixels specification:
         - If > 1: Used as absolute pixel count
         - If ≤ 1: Used as fraction of total geometry pixels (0.1 = 10% sampling)
-    pixel_size : int
+    pixel_size : float
         Spatial resolution in meters for pixel area calculation.
 
     Returns
@@ -579,7 +579,7 @@ def ee_get_number_of_pixels(ee_geometry: ee.Geometry, subsampling_max_pixels: fl
         return total_pixels.multiply(subsampling_max_pixels).toInt()
 
 
-def ee_safe_remove_borders(ee_geometry: ee.Geometry, border_size: int, area_lower_bound: int) -> ee.Geometry:
+def ee_safe_remove_borders(ee_geometry: ee.Geometry, border_size: float, area_lower_bound: int) -> ee.Geometry:
     """
     Safely apply negative buffer to remove geometry borders with area validation.
 
@@ -591,7 +591,7 @@ def ee_safe_remove_borders(ee_geometry: ee.Geometry, border_size: int, area_lowe
     ----------
     ee_geometry : ee.Geometry
         Input geometry to process.
-    border_size : int
+    border_size : float
         Size of border to remove in meters (applied as negative buffer).
     area_lower_bound : int
         Minimum area threshold in square meters below which borders won't be removed.

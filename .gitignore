@@ -151,7 +151,7 @@ core.*
 *.csv
 
 data/
-!data/sample.parquet
+!agrigee_lite/data/
 
 
 *.pdf

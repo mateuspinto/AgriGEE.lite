@@ -45,7 +45,7 @@ class ANADEM(SingleImageSatellite):
         super().__init__()
 
         self.imageName: str = "projects/et-brasil/assets/anadem/v1"
-        self.pixelSize: int = 30
+        self.pixelSize: float = 30
         self.shortName: str = "anadem"
 
         self.selectedBands: list[tuple[str, str]] = [(band, f"{band}") for band in bands]
@@ -284,7 +284,7 @@ class CopernicusDEM(SingleImageSatellite):
         super().__init__()
 
         self.imageName: str = "COPERNICUS/DEM/GLO30"
-        self.pixelSize: int = 30
+        self.pixelSize: float = 30
         self.shortName: str = "copdem"
 
         self.selectedBands: list[tuple[str, str]] = [(band, f"{band}") for band in bands]
@@ -7771,4 +7771,3 @@ class CryoSat2Antarctica(SingleImageSatellite):
 
         stats_feature = ee.Feature(None, stats_dict)
         return ee.FeatureCollection([stats_feature])
-

@@ -42,7 +42,7 @@ class MapBiomas(DataSourceSatellite):
         self.imageAsset: str = (
             "projects/mapbiomas-public/assets/brazil/lulc/collection10/mapbiomas_brazil_collection10_coverage_v2"
         )
-        self.pixelSize: int = 30
+        self.pixelSize: float = 30
         self.startDate = "1985-01-01"
         self.endDate = "2024-01-01"
         self.shortName = "mapbiomasmajclass"
@@ -231,7 +231,7 @@ class MapBiomasPastureVigor(DataSourceSatellite):
         self.imageAsset: str = (
             "projects/mapbiomas-public/assets/brazil/lulc/collection10/mapbiomas_brazil_collection10_pasture_vigor_v3"
         )
-        self.pixelSize: int = 30
+        self.pixelSize: float = 30
         self.firstYear: int = 2000
         self.lastYear: int = 2024
         self.startDate = "2000-01-01"

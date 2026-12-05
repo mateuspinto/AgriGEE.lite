@@ -66,7 +66,7 @@ class Sentinel2(OpticalSatellite):
         super().__init__()
         self.useSr = use_sr
         self.imageCollectionName = "COPERNICUS/S2_SR_HARMONIZED" if use_sr else "COPERNICUS/S2_HARMONIZED"
-        self.pixelSize: int = 10
+        self.pixelSize: float = 10
 
         self.startDate: str = "2019-01-01" if use_sr else "2016-01-01"
         self.endDate: str = "2050-01-01"

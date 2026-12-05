@@ -3,6 +3,7 @@ import geopolars as gpl
 import pandas as pd
 from shapely.geometry import Point
 
+from agrigee_lite._geo_compat import normalize_geodataframe
 from agrigee_lite.get.sits import sanitize_and_prepare_input_gdf
 from agrigee_lite.sat.sentinel2 import Sentinel2
 
@@ -45,7 +46,7 @@ def test_sanitize_and_prepare_input_gdf_accepts_geopolars_input() -> None:
         geometry=[Point(-46.6, -23.55), Point(-43.2, -22.9)],
         crs="EPSG:4326",
     )
-    geopolars_gdf = gpl.from_geopandas(geopandas_gdf)
+    geopolars_gdf = normalize_geodataframe(geopandas_gdf)
 
     prepared = sanitize_and_prepare_input_gdf(geopolars_gdf, satellite, "row_id")
 

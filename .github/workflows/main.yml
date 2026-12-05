@@ -29,7 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        pixi-env: ["py311", "py312", "py313"]
+        # pixi.toml pins a single Python (3.14); all-features carries the api/mcp/s3 extras the tests import.
+        pixi-env: ["all-features"]
       fail-fast: false
     defaults:
       run:
@@ -47,9 +48,9 @@ jobs:
       - name: Check typing
         run: pixi run -e ${{ matrix.pixi-env }} pyright
 
-      - name: Upload coverage reports to Codecov with GitHub Action on py311
+      - name: Upload coverage reports to Codecov
         uses: codecov/codecov-action@v4
-        if: ${{ matrix.pixi-env == 'py311' }}
+        if: ${{ matrix.pixi-env == 'all-features' }}
 
   check-docs:
     runs-on: ubuntu-latest

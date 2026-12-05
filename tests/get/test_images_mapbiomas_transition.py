@@ -13,6 +13,9 @@ from shapely.geometry import box
 
 import agrigee_lite as agl
 
+# Hits Earth Engine; skipped unless credentials are configured (see tests/conftest.py).
+pytestmark = pytest.mark.integration
+
 # Sorriso, MT — pasture converted to soy through the 1990s and 2000s.
 FRONTIER_GEOMETRY = box(-55.90, -12.70, -55.80, -12.60)
 

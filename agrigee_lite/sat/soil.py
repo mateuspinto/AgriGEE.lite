@@ -171,7 +171,7 @@ class PolarisSoilTexture(SingleImageSatellite):
             "sand": "projects/sat-io/open-datasets/polaris/sand_mean/sand_0_5",
             "silt": "projects/sat-io/open-datasets/polaris/silt_mean/silt_0_5",
         }
-        self.pixelSize: int = 30
+        self.pixelSize: float = 30
         self.shortName: str = "polaris_soil_texture"
 
         self.selectedBands: list[tuple[str, str]] = [(band, band) for band in bands]

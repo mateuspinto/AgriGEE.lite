@@ -282,7 +282,8 @@ def sanitize_and_prepare_input_gdf(
     geopolars.GeoDataFrame
         Sanitized GeoDataFrame with clustering applied and invalid data filtered.
     """
-    boundary_gdf = normalize_geodataframe(gdf, crs=crs).to_geopandas()
+    # to_geopandas_geodataframe restores the CRS that GeoPolars' own to_geopandas() drops.
+    boundary_gdf = to_geopandas_geodataframe(normalize_geodataframe(gdf, crs=crs))
 
     if original_index_column_name == "original_index":
         boundary_gdf = boundary_gdf.reset_index().rename(columns={"index": original_index_column_name})

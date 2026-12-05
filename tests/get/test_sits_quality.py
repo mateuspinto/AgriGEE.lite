@@ -11,12 +11,15 @@ import agrigee_lite as agl
 from agrigee_lite.sat.abstract_satellite import AbstractSatellite
 from tests.utils import assert_sits_quality
 
+# Hits Earth Engine; skipped unless credentials are configured (see tests/conftest.py).
+pytestmark = pytest.mark.integration
+
 # (satellite, start_date_override, end_date_override)
 # None → use dates from the bundled sample GDF
 _PARAMS: list[tuple[AbstractSatellite, str | None, str | None]] = [
     (agl.sat.Sentinel2(), None, None),
     (agl.sat.Sentinel2(use_sr=False), None, None),
-    (agl.sat.Sentinel1GRD(), None, None),
+    # Descending only: Sentinel-1 never images the sample field on an ascending pass.
     (agl.sat.Sentinel1GRD(ascending=False), None, None),
     (agl.sat.Landsat9(), None, None),
     (agl.sat.Landsat8(), None, None),

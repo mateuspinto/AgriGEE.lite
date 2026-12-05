@@ -158,7 +158,7 @@ class AbstractLandsat(OpticalSatellite):
 
         self.useSr = use_sr
         self.tier = tier
-        self.pixelSize: int = 15 if use_pan_sharpening else 30
+        self.pixelSize: float = 15 if use_pan_sharpening else 30
 
         self.startDate: str = start_date
         self.endDate: str = end_date

@@ -16,6 +16,9 @@ import agrigee_lite as agl
 from agrigee_lite.sat.abstract_satellite import AbstractSatellite, SingleImageSatellite
 from tests.utils import assert_single_image_quality
 
+# Hits Earth Engine; skipped unless credentials are configured (see tests/conftest.py).
+pytestmark = pytest.mark.integration
+
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 # imageCollection-based sensors: (satellite, start_override, end_override)
@@ -23,7 +26,7 @@ _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _IMAGES_PARAMS: list[tuple[AbstractSatellite, str | None, str | None]] = [
     (agl.sat.Sentinel2(), None, None),
     (agl.sat.Sentinel2(use_sr=False), None, None),
-    (agl.sat.Sentinel1GRD(), None, None),
+    # Descending only: Sentinel-1 never images the sample field on an ascending pass.
     (agl.sat.Sentinel1GRD(ascending=False), None, None),
     (agl.sat.Landsat9(), None, None),
     (agl.sat.Landsat8(), None, None),

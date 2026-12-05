@@ -14,7 +14,7 @@ import polars as pl
 import pytest
 from fastapi.testclient import TestClient  # pyright: ignore[reportMissingImports]
 
-_SAMPLE_PARQUET = "data/sample.parquet"
+_SAMPLE_PARQUET = "agrigee_lite/data/sample.parquet"
 _SATELLITE_JSON = '{"name": "Sentinel2", "params": {}}'
 
 # Minimal geometry from the /sits/single swagger example

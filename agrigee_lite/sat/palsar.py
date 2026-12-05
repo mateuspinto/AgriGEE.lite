@@ -60,7 +60,7 @@ class PALSAR2ScanSAR(RadarSatellite):
         super().__init__()
 
         self.imageCollectionName: str = "JAXA/ALOS/PALSAR-2/Level2_2/ScanSAR"
-        self.pixelSize: int = 25
+        self.pixelSize: float = 25
         self.startDate: str = "2014-08-04"
         self.endDate: str = "2050-01-01"
         self.shortName: str = "palsar2"

@@ -13,6 +13,9 @@ import agrigee_lite as agl
 from agrigee_lite.sat.abstract_satellite import AbstractSatellite
 from tests.utils import get_all_satellites_for_test
 
+# Hits Earth Engine; skipped unless credentials are configured (see tests/conftest.py).
+pytestmark = pytest.mark.integration
+
 _SATELLITES = get_all_satellites_for_test()
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 

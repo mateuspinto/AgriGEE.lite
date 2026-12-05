@@ -55,7 +55,7 @@ def child(base: str, *parts: str) -> str:
 
 def _s3_client() -> Any:
     try:
-        import boto3  # pyright: ignore[reportMissingImports]
+        import boto3
     except ImportError as exc:  # pragma: no cover - exercised only without the extra
         raise ImportError(_S3_EXTRA_HINT) from exc
     return boto3.client("s3")
@@ -76,7 +76,7 @@ def ensure_dir(dir_path: str) -> None:
 
 def exists(file_path: str) -> bool:
     if using_s3():
-        from botocore.exceptions import ClientError  # pyright: ignore[reportMissingImports]
+        from botocore.exceptions import ClientError
 
         bucket, key = _split_s3(file_path)
         try:

@@ -2,7 +2,7 @@ version: 7
 platforms:
 - name: linux-64
   virtual-packages:
-  - __unix=0=0
+  - __unix=0
   - __linux=4.18
   - __glibc=2.28
   - __archspec=0=x86_64
@@ -6987,22 +6987,33 @@ packages:
   - polars>=1.0.0
   - duckdb>=1.0.0
   - sqlalchemy>=2.0.0
+  - h3>=4.1.0,<5
+  - numpy>=1.26
+  - pyproj>=3.6
+  - shapely>=2.0
   - matplotlib>=3.10.1 ; extra == 'visualization'
   - plotly>=6.2.0 ; extra == 'visualization'
   - smart-open[gcs]>=7.1.0 ; extra == 'tasks'
   - fastapi[standard]>=0.115.0 ; extra == 'api'
   - uvicorn[standard]>=0.34.0 ; extra == 'api'
+  - pydantic>=2.0 ; extra == 'api'
   - fastapi[standard]>=0.115.0 ; extra == 'mcp'
   - uvicorn[standard]>=0.34.0 ; extra == 'mcp'
+  - pydantic>=2.0 ; extra == 'mcp'
   - fastmcp>=3.0.0 ; extra == 'mcp'
+  - httpx>=0.27 ; extra == 'mcp'
   - psycopg2-binary>=2.9.0 ; extra == 'postgis'
   - smart-open[s3]>=7.1.0 ; extra == 's3'
+  - boto3>=1.34 ; extra == 's3'
   - matplotlib>=3.10.1 ; extra == 'all'
   - plotly>=6.2.0 ; extra == 'all'
   - smart-open[gcs,s3]>=7.1.0 ; extra == 'all'
   - fastapi>=0.115.0 ; extra == 'all'
   - uvicorn[standard]>=0.34.0 ; extra == 'all'
   - fastmcp>=3.0.0 ; extra == 'all'
+  - pydantic>=2.0 ; extra == 'all'
+  - httpx>=0.27 ; extra == 'all'
+  - boto3>=1.34 ; extra == 'all'
   - psycopg2-binary>=2.9.0 ; extra == 'all'
   requires_python: '>=3.10,<4.0'
 - pypi: https://files.pythonhosted.org/packages/01/c8/248b201f6d753d69fd5d6506011abbb35a946d9142b2ae311a948fd0be3d/mcp-1.29.0-py3-none-any.whl

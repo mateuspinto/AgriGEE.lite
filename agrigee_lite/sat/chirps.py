@@ -58,7 +58,7 @@ class ChirpsAnnualRainfall(DataSourceSatellite):
     ) -> None:
         super().__init__()
         self.imageCollectionAsset: str = "UCSB-CHG/CHIRPS/DAILY"
-        self.pixelSize: int = 5566
+        self.pixelSize: float = 5566
         self.startDate = "1981-01-01"
         # Open-ended product, so this is the same far-future sentinel the other
         # still-operational sources use. It must not be left empty: the temporal

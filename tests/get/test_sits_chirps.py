@@ -15,6 +15,9 @@ from shapely.geometry import box
 
 import agrigee_lite as agl
 
+# Hits Earth Engine; skipped unless credentials are configured (see tests/conftest.py).
+pytestmark = pytest.mark.integration
+
 # Pasture region in Goiás — same area the pasture-vigor tests use, so the two
 # products can be compared over one geometry.
 CERRADO_GEOMETRY = box(-49.60, -16.90, -49.55, -16.85)
