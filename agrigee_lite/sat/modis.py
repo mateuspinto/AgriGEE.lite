@@ -12,6 +12,19 @@ from agrigee_lite.ee_utils import (
 )
 from agrigee_lite.sat.abstract_satellite import OpticalSatellite
 
+# MOD09GQ/MYD09GQ (daily) and MOD09Q1/MYD09Q1 (8-day) store ``sur_refl_b01`` and
+# ``sur_refl_b02`` as int16 digital numbers with a valid range of -100..16000
+# and a scale factor of 0.0001: reflectance = DN * 0.0001.  Spectral indices
+# whose formulas add constants (EVI2's ``+ 1``, SAVI's ``+ 0.5``, OSAVI, MSAVI)
+# assume real surface reflectance, so the bands must be on that scale.
+MODIS_SR_SCALE_FACTOR = 0.0001
+
+
+def modis_to_reflectance(img: ee.Image) -> ee.Image:
+    """Convert MODIS surface-reflectance digital numbers to reflectance (DN x 0.0001)."""
+    image = ee.Image(img)
+    return image.addBands(image.multiply(ee.Number(MODIS_SR_SCALE_FACTOR)), overwrite=True)
+
 
 class ModisDaily(OpticalSatellite):
     """MODIS Terra + Aqua daily merged — global coverage from 2000-02-24, 250 m resolution, daily cadence.
@@ -80,6 +93,10 @@ class ModisDaily(OpticalSatellite):
         ]
 
         self.useCloudMask = use_cloud_mask
+        # Part of log_dict(), and therefore of the cache key: results cached
+        # before bands were scaled to reflectance (they used (DN + 100) / 16100,
+        # which biased every index low) must not be served for this version.
+        self.reflectanceScaleFactor = MODIS_SR_SCALE_FACTOR
         self.minValidPixelCount = min_valid_pixel_count
         self.minAreaToKeepBorder = min_area_to_keep_border
         self.borderPixelsToErode = border_pixels_to_erode
@@ -121,9 +138,7 @@ class ModisDaily(OpticalSatellite):
 
         modis_imgc = terra.merge(aqua)
 
-        modis_imgc = modis_imgc.map(
-            lambda img: ee.Image(img).addBands(ee.Image(img).add(ee.Number(100)).divide(ee.Number(16_100)), overwrite=True)
-        )
+        modis_imgc = modis_imgc.map(modis_to_reflectance)
 
         if self.selectedIndices:
             modis_imgc = modis_imgc.map(
@@ -234,6 +249,10 @@ class Modis8Days(OpticalSatellite):
         ]
 
         self.useCloudMask = use_cloud_mask
+        # Part of log_dict(), and therefore of the cache key: results cached
+        # before bands were scaled to reflectance (they used (DN + 100) / 16100,
+        # which biased every index low) must not be served for this version.
+        self.reflectanceScaleFactor = MODIS_SR_SCALE_FACTOR
         self.minValidPixelCount = min_valid_pixel_count
         self.minAreaToKeepBorder = min_area_to_keep_border
         self.borderPixelsToErode = border_pixels_to_erode
@@ -272,9 +291,7 @@ class Modis8Days(OpticalSatellite):
 
         modis_imgc = terra.merge(aqua)
 
-        modis_imgc = modis_imgc.map(
-            lambda img: ee.Image(img).addBands(ee.Image(img).add(ee.Number(100)).divide(ee.Number(16_100)), overwrite=True)
-        )
+        modis_imgc = modis_imgc.map(modis_to_reflectance)
 
         if self.selectedIndices:
             modis_imgc = modis_imgc.map(

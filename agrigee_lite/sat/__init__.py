@@ -40,6 +40,7 @@ from agrigee_lite.sat.landsat import Landsat5, Landsat7, Landsat8, Landsat9
 from agrigee_lite.sat.mapbiomas import MapBiomas, MapBiomasPastureVigor
 from agrigee_lite.sat.mapbiomas_c11 import (
     MapBiomasC11,
+    MapBiomasCoverageImageC11,
     MapBiomasCropCycles,
     MapBiomasCropCyclesMean,
     MapBiomasDeforestationSecondaryVegetation,
@@ -47,7 +48,10 @@ from agrigee_lite.sat.mapbiomas_c11 import (
     MapBiomasMining,
     MapBiomasPastureAge,
     MapBiomasPastureVigorC11,
+    MapBiomasPastureVigorImageC11,
     MapBiomasSecondCrop,
+    MapBiomasSecondCropImageC11,
+    MapBiomasTransitionC11,
 )
 from agrigee_lite.sat.modis import Modis8Days, ModisDaily
 from agrigee_lite.sat.naip import NAIP
@@ -92,6 +96,7 @@ __all__ = [
     "MERITDEM",
     "MapBiomas",
     "MapBiomasC11",
+    "MapBiomasCoverageImageC11",
     "MapBiomasCropCycles",
     "MapBiomasCropCyclesMean",
     "MapBiomasDeforestationSecondaryVegetation",
@@ -100,7 +105,10 @@ __all__ = [
     "MapBiomasPastureAge",
     "MapBiomasPastureVigor",
     "MapBiomasPastureVigorC11",
+    "MapBiomasPastureVigorImageC11",
     "MapBiomasSecondCrop",
+    "MapBiomasSecondCropImageC11",
+    "MapBiomasTransitionC11",
     "Modis8Days",
     "ModisDaily",
     "NAIP",

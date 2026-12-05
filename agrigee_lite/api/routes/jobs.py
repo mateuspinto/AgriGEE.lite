@@ -63,7 +63,7 @@ async def delete_job(job_id: str) -> None:
 
 
 @router.get("/{job_id}/download", operation_id="download_job_result")
-async def download_job_result(job_id: str) -> Response:
+def download_job_result(job_id: str) -> Response:
     """
     Download the result of a completed job.
 
@@ -85,16 +85,17 @@ async def download_job_result(job_id: str) -> Response:
     if job.type == JobType.IMAGES:
         if not job.result:
             raise HTTPException(status_code=404, detail=_MISSING_RESULT_DETAIL)
+        from agrigee_lite.cache import storage
 
-        cache_dir = pathlib.Path(job.result["cache_dir"])
-        zip_files = sorted(cache_dir.glob("*.zip"))
+        cache_dir = job.result["cache_dir"]
+        zip_files = sorted(storage.list_files(cache_dir, ".zip"))
         if not zip_files:
             raise HTTPException(status_code=404, detail="No image files found in cache.")
 
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_STORED) as zf:
             for zp in zip_files:
-                zf.write(zp, arcname=zp.name)
+                zf.writestr(storage.name(zp), storage.read_bytes(zp))
         buf.seek(0)
 
         return StreamingResponse(

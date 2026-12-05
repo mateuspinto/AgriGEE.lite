@@ -1,6 +1,6 @@
 [project]
 name = "agrigee_lite"
-version = "3.6.0"
+version = "3.8.0"
 description = "Because using satellite data should not be rocket science."
 authors = [{ name = "Mateus Pinto da Silva", email = "mateus.p.silva@ufv.br" }]
 readme = "README.md"
@@ -39,10 +39,11 @@ tasks = ["smart_open[gcs]>=7.1.0"]
 api = ["fastapi[standard]>=0.115.0", "uvicorn[standard]>=0.34.0"]
 mcp = ["fastapi[standard]>=0.115.0", "uvicorn[standard]>=0.34.0", "fastmcp>=3.0.0"]
 postgis = ["psycopg2-binary>=2.9.0"]
+s3 = ["smart_open[s3]>=7.1.0"]
 all = [
     "matplotlib>=3.10.1",
     "plotly>=6.2.0",
-    "smart_open[gcs]>=7.1.0",
+    "smart_open[gcs,s3]>=7.1.0",
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.34.0",
     "fastmcp>=3.0.0",

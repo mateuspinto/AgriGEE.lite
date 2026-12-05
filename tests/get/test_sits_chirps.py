@@ -7,6 +7,8 @@ assertions can be about magnitude and shape rather than exact values, which
 vary with the CHIRPS release.
 """
 
+from datetime import date
+
 import polars as pl
 import pytest
 from shapely.geometry import box
@@ -52,15 +54,32 @@ def test_years_before_coverage_are_clipped_away() -> None:
 
 
 def test_a_geometry_smaller_than_one_chirps_cell_still_returns_a_value() -> None:
-    # CHIRPS cells are ~5.5 km; most paddocks are smaller, and bestEffort must
-    # keep them from coming back empty.
+    # CHIRPS cells are ~5.5 km and most paddocks are smaller, which is the
+    # normal case for the intended consumer, not an edge case.
     tiny = box(-49.58, -16.88, -49.578, -16.878)
     series = agl.get.sits(tiny, "2022-01-01", "2022-12-31", agl.sat.ChirpsAnnualRainfall())
     assert series.get_column("rainfallMm").to_list()[0] > 0
 
 
+def test_a_sub_cell_geometry_reports_a_zero_pixel_count() -> None:
+    # Reducer.count counts pixels whose centre falls in the region, so a
+    # sub-cell polygon counts none while the mean still resolves to the
+    # containing cell. A row must never be dropped on this count: doing so is
+    # what made every paddock-sized request come back empty.
+    tiny = box(-49.58, -16.88, -49.578, -16.878)
+    series = agl.get.sits(tiny, "2022-01-01", "2022-12-31", agl.sat.ChirpsAnnualRainfall())
+    assert series.get_column("validPixelsCount").to_list() == [0]
+
+
 def test_valid_pixel_count_reports_the_reduction_size(rainfall_series: pl.DataFrame) -> None:
     assert all(count > 0 for count in rainfall_series.get_column("validPixelsCount").to_list())
+
+
+def test_the_calendar_year_in_progress_is_excluded() -> None:
+    # CHIRPS runs weeks behind, so summing the current year reports a partial
+    # total as an annual one — a rainfall-adjusted trend reads that as drought.
+    series = agl.get.sits(CERRADO_GEOMETRY, "2018-01-01", "2030-12-31", agl.sat.ChirpsAnnualRainfall())
+    assert max(_years(series)) < date.today().year
 
 
 def test_rainfall_varies_between_years(rainfall_series: pl.DataFrame) -> None:

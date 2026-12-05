@@ -57,6 +57,7 @@ types-shapely = ">=2.0.0.20250202"
 types-tqdm = ">=4.67.0.20250319"
 build = ">=1.2.0"
 twine = ">=6.0.0"
+moto = { version = ">=5.0.0", extras = ["s3"] }
 
 [feature.visualization.pypi-dependencies]
 matplotlib = ">=3.10.1"
@@ -64,6 +65,9 @@ plotly = ">=6.2.0"
 
 [feature.tasks-extra.pypi-dependencies]
 smart-open = { version = ">=7.1.0", extras = ["gcs"] }
+
+[feature.s3-extra.pypi-dependencies]
+smart-open = { version = ">=7.1.0", extras = ["s3"] }
 
 [feature.api.pypi-dependencies]
 fastapi = { version = ">=0.115.0", extras = ["standard"] }
@@ -79,6 +83,7 @@ psycopg2-binary = ">=2.9.0"
 default = { features = ["dev"], solve-group = "default" }
 visualization = { features = ["visualization"], solve-group = "default" }
 tasks-extra = { features = ["tasks-extra"], solve-group = "tasks-extra" }
+s3-extra = { features = ["s3-extra"], solve-group = "s3-extra" }
 api = { features = ["api"], solve-group = "default" }
-mcp = { features = ["api", "mcp"], solve-group = "default" }
-all-features = { features = ["visualization", "api", "mcp", "postgis", "dev"], solve-group = "default" }
+mcp = { features = ["api", "mcp", "postgis", "s3-extra"], solve-group = "default" }
+all-features = { features = ["visualization", "api", "mcp", "postgis", "s3-extra", "dev"], solve-group = "default" }

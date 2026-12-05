@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import contextlib
 import hashlib
+import inspect
 import json
 import logging
 import os
@@ -499,6 +499,8 @@ def _store_sits_duck(
     h3_coarse, h3_fine = _compute_h3_for_point(rx, ry)
 
     with _duck_write_lock:
+        # First-write table creation — see _store_sits_duck_polars.
+        _ensure_sat_table_duck(conn, table_name, band_cols)
         conn.begin()
         try:
             conn.execute(
@@ -591,6 +593,14 @@ def _store_sits_duck_polars(
     h3_coarse, h3_fine = _compute_h3_for_point(rx, ry)
 
     with _duck_write_lock:
+        # Create the satellite's table if this is the first write for it. The
+        # read path never touches the table before a job row exists, so a
+        # source missing from init_cache gets all the way here — through a
+        # successful GEE download — before failing. Idempotent DDL is cheaper
+        # than losing that download, and it is the only way a satellite whose
+        # shortName is derived at construction time (TwoSatelliteFusion) can
+        # ever be cached.
+        _ensure_sat_table_duck(conn, table_name, band_cols)
         conn.begin()
         try:
             conn.execute(
@@ -970,6 +980,8 @@ def _store_sits_pg(
     h3_coarse, h3_fine = _compute_h3_for_point(rx, ry)
 
     with engine.begin() as conn:
+        # Same first-write table creation as the DuckDB path above.
+        _ensure_satellite_table_pg(conn, table_name, band_cols)
         conn.execute(
             sa.text(
                 "INSERT INTO geometries "
@@ -1319,9 +1331,12 @@ def print_cache_status(engine: CacheEngine | None = None) -> None:
                 images_by_sensor[tbl] = _tbl_row[0]
         backend = f"PostGIS ({_PG_DB_NAME})"
 
+    from agrigee_lite.cache import storage
+
     total_images = sum(images_by_sensor.values())
     lines = [
         f"[AgriGEE cache] Status  [{backend}]",
+        f"  File cache   : {storage.cache_root()}",
         f"  Total images : {total_images}",
         f"  Total SITS   : {total_sits}",
         "  Images per sensor:",
@@ -1330,50 +1345,65 @@ def print_cache_status(engine: CacheEngine | None = None) -> None:
     print("\n".join(lines))
 
 
+def _default_satellites() -> list[AbstractSatellite]:
+    """One instance per cacheable satellite, for table creation.
+
+    Discovered from ``agrigee_lite.sat`` rather than listed by hand: a source
+    that is exported but has no table answers every SITS request with a
+    ``CatalogException`` from the store path, long after the download
+    succeeded, so a hand-maintained list turns "someone forgot a line" into a
+    500 on a working data source. Discovery is the same mechanism the API's
+    satellite registry uses, so anything callable over ``/sits`` is covered by
+    construction.
+
+    Classes whose constructor takes required arguments are skipped
+    (``TwoSatelliteFusion``, whose ``shortName`` is derived from its two
+    operands and therefore cannot be pre-created at all); the store path
+    creates their table on first write. The two parameterised variants below
+    are listed explicitly because each carries its own ``shortName``
+    (``s2``/``s2sr``, ``s1a``/``s1d``) and no argument-free construction
+    reaches them.
+    """
+    import agrigee_lite.sat as sat_module
+    from agrigee_lite.sat import Sentinel1GRD, Sentinel2
+
+    satellites: list[AbstractSatellite] = [Sentinel2(use_sr=False), Sentinel1GRD(ascending=False)]
+    seen = {s.shortName for s in satellites}
+
+    for _name, cls in inspect.getmembers(sat_module, inspect.isclass):
+        if not issubclass(cls, AbstractSatellite) or cls is AbstractSatellite:
+            continue
+        if _requires_constructor_args(cls):
+            continue
+        try:
+            instance = cls()
+        except Exception:
+            logger.warning("AgriGEE cache: skipping %s, cannot construct with no arguments", cls.__name__)
+            continue
+        if instance.shortName in seen:
+            continue
+        seen.add(instance.shortName)
+        satellites.append(instance)
+
+    return satellites
+
+
+def _requires_constructor_args(cls: type[AbstractSatellite]) -> bool:
+    try:
+        signature = inspect.signature(cls)
+    except (TypeError, ValueError):
+        return True
+    return any(
+        parameter.default is inspect.Parameter.empty
+        and parameter.kind in (parameter.POSITIONAL_ONLY, parameter.POSITIONAL_OR_KEYWORD, parameter.KEYWORD_ONLY)
+        for parameter in signature.parameters.values()
+    )
+
+
 def init_cache(db_path: pathlib.Path = DEFAULT_DB_PATH) -> CacheEngine:
     global _duck_conn, _pg_engine
 
-    from agrigee_lite.sat import (
-        ANADEM,
-        NAIP,
-        CopernicusDEM,
-        HLSLandsat,
-        HLSSentinel2,
-        Landsat5,
-        Landsat7,
-        Landsat8,
-        Landsat9,
-        MapBiomas,
-        Modis8Days,
-        ModisDaily,
-        PALSAR2ScanSAR,
-        SatelliteEmbedding,
-        Sentinel1GRD,
-        Sentinel2,
-        WRBSoilClasses,
-    )
-
-    satellites: list[AbstractSatellite] = [
-        Sentinel2(),
-        Sentinel2(use_sr=False),
-        Sentinel1GRD(),
-        Sentinel1GRD(ascending=False),
-        Landsat5(),
-        Landsat7(),
-        Landsat8(),
-        Landsat9(),
-        ModisDaily(),
-        Modis8Days(),
-        NAIP(),
-        HLSSentinel2(),
-        HLSLandsat(),
-        PALSAR2ScanSAR(),
-        CopernicusDEM(),
-        ANADEM(),
-        WRBSoilClasses(),
-        MapBiomas(),
-        SatelliteEmbedding(),
-    ]
+    satellites = _default_satellites()
 
     if _pg_env_set():
         logger.info("AgriGEE cache: using PostGIS backend (host=%s)", os.environ["AGRIGEE_PG_HOST"])
@@ -1395,19 +1425,6 @@ def init_cache(db_path: pathlib.Path = DEFAULT_DB_PATH) -> CacheEngine:
             _ensure_sat_table_duck(conn, sat.shortName, _get_band_columns(sat))
         _duck_conn = conn
         return conn
-
-
-def _delete_dir_contents(directory: pathlib.Path) -> int:
-    count = 0
-    for f in directory.rglob("*"):
-        if f.is_file():
-            f.unlink()
-            count += 1
-    for d in sorted(directory.rglob("*"), reverse=True):
-        if d.is_dir():
-            with contextlib.suppress(OSError):
-                d.rmdir()
-    return count
 
 
 def _clear_sits_db(removed: list[str]) -> None:
@@ -1434,22 +1451,23 @@ def clear_cache(
     sits_files: bool = True,
     image_files: bool = True,
 ) -> None:
-    cache_root = pathlib.Path.home() / ".cache" / "agrigee_lite"
+    from agrigee_lite.cache import storage
+
     removed: list[str] = []
 
     if sits_db:
         _clear_sits_db(removed)
 
     if sits_files:
-        sits_dir = cache_root / "sits"
-        if sits_dir.exists():
-            count = _delete_dir_contents(sits_dir)
+        sits_dir = storage.path("sits")
+        count = storage.delete_dir_contents(sits_dir)
+        if count:
             removed.append(f"{sits_dir} ({count} files)")
 
     if image_files:
-        images_dir = cache_root / "images"
-        if images_dir.exists():
-            count = _delete_dir_contents(images_dir)
+        images_dir = storage.path("images")
+        count = storage.delete_dir_contents(images_dir)
+        if count:
             removed.append(f"{images_dir} ({count} files)")
 
     if removed:
