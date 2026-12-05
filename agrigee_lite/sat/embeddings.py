@@ -50,7 +50,7 @@ class SatelliteEmbedding(DataSourceSatellite):
             bands = [f"A{i:02}" for i in range(64)]
 
         self.imageCollectionName: str = "GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL"
-        self.pixelSize: int = 10
+        self.pixelSize: float = 10
         self.startDate: str = "2017-01-01"
         self.endDate: str = "2024-01-01"
         self.shortName: str = "satembed"
@@ -113,7 +113,7 @@ class SatelliteEmbedding(DataSourceSatellite):
         imgcol = self.imageCollection(ee_feature)
 
         def compute_stats(
-            ee_img: ee.Image, ee_feature: ee.Feature, pixel_size: int, subsampling_max_pixels: ee.Number
+            ee_img: ee.Image, ee_feature: ee.Feature, pixel_size: float, subsampling_max_pixels: ee.Number
         ) -> ee.Feature:
             ee_img = ee.Image(ee_img)
 

@@ -25,7 +25,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from collections import deque
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 
@@ -91,7 +91,7 @@ class PriorityGate:
         self._wake_available()
 
     @asynccontextmanager
-    async def priority(self, *, high_priority: bool) -> AsyncIterator[None]:
+    async def priority(self, *, high_priority: bool) -> AsyncGenerator[None, None]:
         await self.acquire(high_priority=high_priority)
         try:
             yield

@@ -71,9 +71,11 @@ def _coerce_polars_to_geopolars(df: pl.DataFrame, *, crs: str | None, geometry_c
 def get_crs(gdf: GeoDataFrameLike) -> Any | None:
     if isinstance(gdf, gpd.GeoDataFrame):
         return gdf.crs
-    if isinstance(gdf, pl.DataFrame):
-        return None
-    return getattr(gdf, _CRS_ATTR, None)
+    # gpl.GeoDataFrame subclasses pl.DataFrame, so it must be checked first;
+    # otherwise every GeoPolars frame reports no CRS.
+    if isinstance(gdf, gpl.GeoDataFrame):
+        return getattr(gdf, _CRS_ATTR, None)
+    return None
 
 
 def normalize_geodataframe(
@@ -114,7 +116,7 @@ def to_geopandas_geodataframe(gdf: GeoDataFrameLike) -> gpd.GeoDataFrame:
     # Normalize first so we reliably have a GeoPolars frame to convert from.
     normalized = normalize_geodataframe(gdf)
     out = cast(gpl.GeoDataFrame, normalized).to_geopandas()
-    crs = get_crs(gdf)
+    crs = get_crs(normalized)
     if crs is not None:
         out = out.set_crs(crs, allow_override=True)
     return out

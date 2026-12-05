@@ -12,6 +12,9 @@ from shapely.geometry import box
 
 import agrigee_lite as agl
 
+# Hits Earth Engine; skipped unless credentials are configured (see tests/conftest.py).
+pytestmark = pytest.mark.integration
+
 # Pasture in Goiás, mapped as pasture in every year of the product.
 PASTURE_GEOMETRY = box(-49.60, -16.90, -49.55, -16.85)
 

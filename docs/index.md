@@ -26,7 +26,7 @@ import ee
 ee.Initialize()
 
 # Load your area of interest
-gdf = gpd.read_parquet("data/sample.parquet")
+gdf = gpd.read_parquet("agrigee_lite/data/sample.parquet")
 geometry = gdf.iloc[0].geometry
 
 # Define satellite and download time series

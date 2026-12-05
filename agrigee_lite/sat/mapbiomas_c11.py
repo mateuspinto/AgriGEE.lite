@@ -15,6 +15,8 @@ vegetation, so those classes report raw codes and leave ``classes`` empty rather
 than inventing labels.
 """
 
+from collections.abc import Sequence
+
 import ee
 
 from agrigee_lite.ee_utils import (
@@ -898,3 +900,382 @@ class MapBiomasCropCyclesMean(SingleImageSatellite):
 
     def __repr__(self) -> str:
         return self.shortName
+class MapBiomasTransitionC11(SingleImageSatellite):
+    """MapBiomas Collection 11 first-transition-year — one static image, 30 m.
+
+    A *transition* is a pixel moving from one set of land-cover classes to
+    another: pasture becoming cropland, forest being cleared, cropland reverting
+    to forest.  ``image()`` returns a single band, ``first_year``, carrying the
+    **earliest** year in which the pixel made the requested move, and masked
+    everywhere the move never happened.
+
+    For every year Y in 1986-2025 a pixel qualifies when it belonged to a
+    *source* class in Y-1 and to a *target* class in Y.  A pixel that qualifies
+    more than once keeps its earliest year, so the band reads as "when did this
+    ground first change", not "when did it last change".
+
+    Deriving the area converted per year is then a histogram of this band:
+    every pixel is 30 m, so one pixel is 0.09 ha.  ``compute()`` returns only
+    the totals (see below); the per-year breakdown comes from downloading the
+    band, which is what this class is really for.
+
+    - ``transitionedHectares`` — total area that ever made the transition.
+    - ``firstTransitionYear`` / ``lastTransitionYear`` — the extremes present.
+
+    ``validPixelsCount`` carries the transitioned pixel count.  A geometry where
+    the transition never occurred yields zeros rather than an empty result, so a
+    caller can tell "no transition here" from "the request failed".
+
+    Parameters
+    ----------
+    source_classes : sequence of int
+        The "before" classes.  Codes are Collection 11 land-cover codes; see
+        :class:`MapBiomasC11`'s ``classes`` for the legend.
+    target_classes : sequence of int
+        The "after" classes.
+    pixel_size : int, default 30
+        Export resolution in metres.  30 m is the product's native grid and the
+        only value at which the 0.09 ha per pixel identity holds; a coarser
+        value trades area accuracy for a smaller download.
+
+    Notes
+    -----
+    Brazil only.  Source and target are not checked for overlap: a class in both
+    sets simply never satisfies the "was source, became target" test in a single
+    step, which is the mathematically correct outcome rather than an error.
+
+    The transition is built from 40 pairwise comparisons in one Earth Engine
+    expression, so it is markedly heavier than reading a single year's
+    classification.  Expect a download URL to take several seconds to resolve.
+    """
+
+    def __init__(
+        self,
+        source_classes: Sequence[int],
+        target_classes: Sequence[int],
+        pixel_size: int = 30,
+    ) -> None:
+        super().__init__()
+        source = [int(code) for code in source_classes]
+        target = [int(code) for code in target_classes]
+        if not source or not target:
+            raise ValueError("MapBiomasTransitionC11 needs at least one source class and one target class")
+
+        self.imageName = f"{_COLLECTION11}/mapbiomas_brazil_collection11_coverage_v3"
+        self.sourceClasses = source
+        self.targetClasses = target
+        self.pixelSize = int(pixel_size)
+        self.firstYear = 1986
+        self.lastYear = 2025
+        # Static product, exposed like the DEMs: no date of its own, so the
+        # window has to admit any request.
+        self.startDate = "1900-01-01"
+        self.endDate = "2050-01-01"
+        self.shortName = "mapbiomastransitionc11"
+
+        self.selectedBands = [("", "10_transitionedHectares")]
+        self.toDownloadSelectors = [
+            "10_transitionedHectares",
+            "11_firstTransitionYear",
+            "12_lastTransitionYear",
+        ]
+
+    def image(self, ee_feature: ee.Feature) -> ee.Image:
+        coverage = ee.Image(self.imageName)
+        source = ee.List(self.sourceClasses)
+        source_ones = ee.List([1] * len(self.sourceClasses))
+        target = ee.List(self.targetClasses)
+        target_ones = ee.List([1] * len(self.targetClasses))
+
+        per_year = []
+        for year in range(self.firstYear, self.lastYear + 1):
+            was_source = coverage.select(f"classification_{year - 1}").remap(source, source_ones, 0)
+            became_target = coverage.select(f"classification_{year}").remap(target, target_ones, 0)
+            # multiply-then-selfMask turns the boolean into "the year, or
+            # nothing", which is what makes min() below pick the earliest year
+            # instead of being dragged to zero by every year that did not flip.
+            # The rename is defensive rather than required: remap() happens to
+            # emit a band called "remapped", so all 40 images already agree on a
+            # name, but naming it here means min() cannot silently start
+            # returning a multi-band image if that ever changes.
+            per_year.append(
+                was_source.And(became_target).multiply(year).toInt16().selfMask().rename("first_year")
+            )
+
+        return ee.ImageCollection(per_year).min().rename("first_year")
+
+    def compute(
+        self,
+        ee_feature: ee.Feature,
+        subsampling_max_pixels: float | None = None,
+        reducers: set[str] | None = None,
+    ) -> ee.FeatureCollection:
+        ee_geometry = ee_feature.geometry()
+
+        subsampling_max_pixels_: float = subsampling_max_pixels if subsampling_max_pixels is not None else 1e8
+        max_pixels = ee_get_number_of_pixels(ee_geometry, subsampling_max_pixels_, self.pixelSize)
+
+        first_year = self.image(ee_feature)
+        stats = ee.Dictionary(
+            first_year.reduceRegion(
+                reducer=ee.Reducer.count().combine(ee.Reducer.minMax(), sharedInputs=True),
+                geometry=ee_geometry,
+                scale=self.pixelSize,
+                maxPixels=max_pixels,
+                bestEffort=True,
+            )
+        )
+        transitioned = ee.Number(stats.get("first_year_count", 0))
+        hectares = transitioned.multiply(self.pixelSize * self.pixelSize).divide(10_000)
+
+        return ee.FeatureCollection([
+            ee.Feature(
+                None,
+                {
+                    "00_indexnum": ee.Feature(ee_feature).get("0"),
+                    "10_transitionedHectares": hectares,
+                    # min/max are null when nothing transitioned; 0 reads as
+                    # "no year", which no real transition year can collide with.
+                    "11_firstTransitionYear": ee.Algorithms.If(transitioned.gt(0), stats.get("first_year_min"), 0),
+                    "12_lastTransitionYear": ee.Algorithms.If(transitioned.gt(0), stats.get("first_year_max"), 0),
+                    "99_validPixelsCount": transitioned,
+                },
+            )
+        ])
+
+    def __str__(self) -> str:
+        return self.shortName
+
+    def __repr__(self) -> str:
+        return self.shortName
+class _AnnualImageStack(SingleImageSatellite):
+    """Shared machinery for exporting an annual Collection 11 product as bands.
+
+    The sibling ``DataSourceSatellite`` classes above reduce these products to
+    numbers, one row per year. These export the pixels instead: one band per
+    year, named ``<year>``, for a consumer that wants to draw the maps rather
+    than summarise them.
+
+    Only the years the request asks for are selected, clipped to the product's
+    own coverage, so a narrow window costs a narrow download and a request that
+    misses the product entirely fails loudly instead of exporting nothing.
+    Because a Collection 11 asset is one image with ``classification_<year>``
+    bands, all of those years arrive in a single export rather than one per
+    year — which is the whole reason this shape exists.
+
+    ``compute()`` reports the modal class of the most recent requested year and
+    the share agreeing with it — deliberately a share and never an area. The
+    SITS path subsamples, so ``validPixelsCount`` is the count the reduction
+    actually ran over and not the geometry's pixel count: on a 4.4 km field it
+    came back 655 against 22 201 real pixels. Hectares derived from that would
+    be wrong by a factor of thirty and look entirely reasonable.
+
+    The share is not a full-resolution figure either. Over that same field the
+    subsampled reduction put the safrinha corn share at 0.75 while counting
+    every 30 m pixel put it at 0.50; both are internally consistent, and the
+    subsampled one matches what :class:`MapBiomasSecondCrop` reports through
+    the same path, so this is the SITS path's own behaviour rather than a
+    disagreement between the two classes. **For area-accurate composition,
+    export through ``/images`` and count the bands.** That is what these
+    classes exist for; ``compute()`` is here so a SITS call answers with
+    something honest instead of an empty frame.
+    """
+
+    def __init__(self, pixel_size: int = 30) -> None:
+        super().__init__()
+        self.imageAsset: str = ""
+        self.firstYear: int = 0
+        self.lastYear: int = 0
+        self.pixelSize = int(pixel_size)
+        self.classes: dict[int, dict[str, str]] = {}
+        self.selectedBands = [("", "10_class"), ("", "11_percent")]
+        self.toDownloadSelectors = ["10_class", "11_percent"]
+
+    def _requested_years(self, ee_feature: ee.Feature) -> list[int]:
+        """The requested years clipped to coverage, resolved client-side.
+
+        Band *names* have to be known before the expression is built, so this
+        cannot be an ``ee.List`` the way the reducing classes' year lists are:
+        selecting bands from a server-side list would defer the very thing the
+        export needs to know up front.
+        """
+        start = str(ee.Feature(ee_feature).get("s").getInfo())[:4]
+        end = str(ee.Feature(ee_feature).get("e").getInfo())[:4]
+        first = max(int(start), self.firstYear)
+        last = min(int(end), self.lastYear)
+        if last < first:
+            raise ValueError(
+                f"{type(self).__name__} covers {self.firstYear}-{self.lastYear}; "
+                f"the requested {start}-{end} does not overlap it"
+            )
+        return list(range(first, last + 1))
+
+    def image(self, ee_feature: ee.Feature) -> ee.Image:
+        years = self._requested_years(ee_feature)
+        source = ee.Image(self.imageAsset)
+        return source.select(
+            [f"classification_{year}" for year in years],
+            [str(year) for year in years],
+        )
+
+    def compute(
+        self,
+        ee_feature: ee.Feature,
+        subsampling_max_pixels: float | None = None,
+        reducers: set[str] | None = None,
+    ) -> ee.FeatureCollection:
+        ee_geometry = ee_feature.geometry()
+        latest = self._requested_years(ee_feature)[-1]
+
+        subsampling_max_pixels_: float = subsampling_max_pixels if subsampling_max_pixels is not None else 1e8
+        max_pixels = ee_get_number_of_pixels(ee_geometry, subsampling_max_pixels_, self.pixelSize)
+
+        band = ee.Image(self.imageAsset).select([f"classification_{latest}"], ["mapped"])
+        # No selfMask: for the second crop product 0 is "no second crop", a
+        # published outcome, so masking zeros would delete a real class and
+        # inflate every other share. The band carries its own mask for pixels
+        # the product does not cover, which is the only thing to exclude.
+        histogram = ee.Dictionary(
+            band.reduceRegion(
+                reducer=ee.Reducer.frequencyHistogram(),
+                geometry=ee_geometry,
+                scale=self.pixelSize,
+                maxPixels=max_pixels,
+                bestEffort=True,
+            ).get("mapped")
+        )
+        counts = ee.Array(histogram.values())
+        total = counts.reduce(ee.Reducer.sum(), [0]).get([0])
+        # argmax over the histogram: the modal class, and its share.
+        modal_index = counts.argmax().get(0)
+        modal_count = counts.get([modal_index])
+        modal_class = ee.Number.parse(ee.List(histogram.keys()).get(modal_index))
+        empty = ee.Number(total).eq(0)
+
+        return ee.FeatureCollection([
+            ee.Feature(
+                None,
+                {
+                    "00_indexnum": ee.Feature(ee_feature).get("0"),
+                    "10_class": ee.Algorithms.If(empty, 0, modal_class),
+                    "11_percent": ee.Algorithms.If(
+                        empty, 0, ee.Number(modal_count).divide(total)),
+                    "99_validPixelsCount": total,
+                },
+            )
+        ])
+
+    def __str__(self) -> str:
+        return self.shortName
+
+    def __repr__(self) -> str:
+        return self.shortName
+
+
+class MapBiomasCoverageImageC11(_AnnualImageStack):
+    """MapBiomas Collection 11 land cover as bands — 1985 to 2025, 30 m.
+
+    The same asset :class:`MapBiomasC11` reduces, exported one band per year so
+    a consumer can draw the annual maps. Pixel values are the published land
+    cover codes; ``classes`` carries the legend for them.
+
+    Parameters
+    ----------
+    pixel_size : int, default 30
+        Export resolution in metres. 30 m is the product's native grid; a
+        coarser value trades area accuracy for a smaller download, which is a
+        reasonable trade when the export is only ever drawn.
+    """
+
+    def __init__(self, pixel_size: int = 30) -> None:
+        super().__init__(pixel_size)
+        self.imageAsset = f"{_COLLECTION11}/mapbiomas_brazil_collection11_coverage_v3"
+        self.firstYear = 1985
+        self.lastYear = 2025
+        self.startDate = "1900-01-01"
+        self.endDate = "2050-01-01"
+        self.shortName = "mapbiomascoverageimagec11"
+        self.classes = dict(MapBiomasC11().classes)
+
+
+class MapBiomasSecondCropImageC11(_AnnualImageStack):
+    """MapBiomas Collection 11 second crop (safrinha) as bands — 2000 to 2025, 30 m.
+
+    The raster behind :class:`MapBiomasSecondCrop`. Pixel values are 0 for a
+    mapped pixel with nothing in the second cycle, 1 for corn, 62 for cotton
+    and 41 for another temporary crop; ``classes`` carries those labels.
+
+    Read the coverage limits on :class:`MapBiomasSecondCrop` before drawing
+    this: it is **not national** — ten states only — and it is restricted to
+    pixels whose first cycle was soybean, cotton or another temporary crop. An
+    área outside that footprint returns a fully masked band, which is a real
+    answer ("not mapped here") and not an error.
+    """
+
+    def __init__(self, pixel_size: int = 30) -> None:
+        super().__init__(pixel_size)
+        self.imageAsset = f"{_COLLECTION11}/mapbiomas_brazil_collection11_agriculture_second_crop_v1"
+        self.firstYear = 2000
+        self.lastYear = 2025
+        self.startDate = "1900-01-01"
+        self.endDate = "2050-01-01"
+        self.shortName = "mapbiomassecondcropimagec11"
+        self.classes = dict(MapBiomasSecondCrop().classes)
+
+
+class MapBiomasPastureVigorImageC11(_AnnualImageStack):
+    """MapBiomas Collection 11 pasture vigor as bands — 2000 to 2025, 30 m.
+
+    The raster behind :class:`MapBiomasPastureVigorC11`, exported one band per
+    year so a consumer can draw the annual pasture-degradation maps rather than
+    summarise them. This is the image-stack sibling the ``/images`` path needs,
+    alongside :class:`MapBiomasCoverageImageC11` and
+    :class:`MapBiomasSecondCropImageC11`.
+
+    Pixel values are the three vigour codes — ``1`` low vigour, ``2`` medium,
+    ``3`` high — read as a pasture-condition scale from severely degraded to
+    vigorous. The asset is masked to pasture pixels (non-pasture carries no
+    value, not a zero), so a geometry with no pasture returns a fully masked
+    band, which is a real answer ("no pasture here") rather than an error.
+
+    Unlike the rest of this module, ``classes`` carries **pt-BR** labels. These
+    render a degradation legend that downstream consumers mirror verbatim, so
+    the strings are part of the public contract and are kept in the product's
+    own language:
+
+    - ``1 -> "Severa"`` — low vigour, evidence of severe degradation.
+    - ``2 -> "Intermediária"`` — medium vigour.
+    - ``3 -> "Vigorosa"`` — high vigour, no sign of degradation.
+
+    The colours are the AgriGEE.lite red-yellow-green ramp used by
+    :class:`MapBiomasPastureVigorC11`, not an official MapBiomas palette.
+
+    Parameters
+    ----------
+    pixel_size : int, default 30
+        Export resolution in metres. 30 m is the product's native grid; a
+        coarser value trades area accuracy for a smaller download, which is a
+        reasonable trade when the export is only ever drawn.
+
+    Notes
+    -----
+    Coverage is Brazil only, and only where MapBiomas maps pasture. The
+    underlying signal is a MODIS EVI trend normalised per biome and published at
+    30 m, so the vigour classes carry MODIS-scale detail regardless of the pixel
+    size. See :class:`MapBiomasPastureVigorC11` for the reducing counterpart that
+    returns per-class fractions instead of pixels.
+    """
+
+    def __init__(self, pixel_size: int = 30) -> None:
+        super().__init__(pixel_size)
+        self.imageAsset = f"{_COLLECTION11}/mapbiomas_brazil_collection11_pasture_vigor_v1"
+        self.firstYear = 2000
+        self.lastYear = 2025
+        self.startDate = "1900-01-01"
+        self.endDate = "2050-01-01"
+        self.shortName = "mapbiomaspasturevigorimagec11"
+        self.classes = {
+            1: {"label": "Severa", "color": "#d73027"},
+            2: {"label": "Intermediária", "color": "#fee08b"},
+            3: {"label": "Vigorosa", "color": "#1a9850"},
+        }

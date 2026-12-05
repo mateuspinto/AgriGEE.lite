@@ -282,7 +282,8 @@ def sanitize_and_prepare_input_gdf(
     geopolars.GeoDataFrame
         Sanitized GeoDataFrame with clustering applied and invalid data filtered.
     """
-    boundary_gdf = normalize_geodataframe(gdf, crs=crs).to_geopandas()
+    # to_geopandas_geodataframe restores the CRS that GeoPolars' own to_geopandas() drops.
+    boundary_gdf = to_geopandas_geodataframe(normalize_geodataframe(gdf, crs=crs))
 
     if original_index_column_name == "original_index":
         boundary_gdf = boundary_gdf.reset_index().rename(columns={"index": original_index_column_name})
@@ -773,7 +774,8 @@ async def download_multiple_sits_async(  # noqa: C901
     async def fetch_with_retry(session: aiohttp.ClientSession, chunk_id: int) -> pl.DataFrame:
         # High priority: a concurrent imagery job never gets to hold up the
         # time series this chunk belongs to (see agrigee_lite/ee_priority.py).
-        async with EE_FETCH_GATE.priority(high_priority=True), semaphore:
+        # Local waiters must not occupy global slots needed by other jobs.
+        async with semaphore, EE_FETCH_GATE.priority(high_priority=True):
             start = chunk_id * chunksize
             positions = list(range(start, min(start + chunksize, uncached_request_rows.height)))
             sub = _take_normalized_geo_rows(uncached_request_rows, positions)

@@ -70,7 +70,7 @@ class Sentinel1GRD(RadarSatellite):
         self.minAreaToKeepBorder = min_area_to_keep_border
         self.borderPixelsToErode = border_pixels_to_erode
         self.imageCollectionName: str = "COPERNICUS/S1_GRD"
-        self.pixelSize: int = 10
+        self.pixelSize: float = 10
 
         # full mission start (S-1A launch)
         self.startDate: str = "2014-10-03"

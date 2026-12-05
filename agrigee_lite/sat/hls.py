@@ -56,7 +56,7 @@ class HLSSentinel2(OpticalSatellite):
         super().__init__()
 
         self.imageCollectionName: str = "NASA/HLS/HLSS30/v002"
-        self.pixelSize: int = 30
+        self.pixelSize: float = 30
         self.startDate: str = "2015-11-30"
         self.endDate: str = "2050-01-01"
         self.shortName: str = "hls_s2"
@@ -230,7 +230,7 @@ class HLSLandsat(OpticalSatellite):
         super().__init__()
 
         self.imageCollectionName: str = "NASA/HLS/HLSL30/v002"
-        self.pixelSize: int = 30
+        self.pixelSize: float = 30
         self.startDate: str = "2013-04-11"
         self.endDate: str = "2050-01-01"
         self.shortName: str = "hls_l8"

@@ -1,6 +1,5 @@
 import asyncio
 import logging
-import pathlib
 from typing import Any, cast
 
 import aiohttp
@@ -12,6 +11,7 @@ from tenacity import AsyncRetrying, RetryError, stop_after_attempt, wait_exponen
 from tqdm.std import tqdm
 
 from agrigee_lite._geo_compat import transform_geometry
+from agrigee_lite.cache import storage
 from agrigee_lite.config import (
     AIOHTTP_CONNECTOR_LIMIT,
     AIOHTTP_TIMEOUT_SECONDS,
@@ -26,7 +26,7 @@ from agrigee_lite.sat.abstract_satellite import AbstractSatellite, SingleImageSa
 logger = logging.getLogger(__name__)
 
 
-def _compute_images_cache_dir(
+def _images_cache_metadata_dict(
     satellite: AbstractSatellite,
     start_date: str,
     end_date: str,
@@ -38,10 +38,8 @@ def _compute_images_cache_dir(
     crs: str | None,
     scale: float | None = None,
     dimensions: int | str | None = None,
-) -> pathlib.Path:
-    """Compute the deterministic cache directory for a set of image download params.
-
-    Reproduces the dict that ``log_dict_function_call_summary`` would capture when
+) -> dict[str, Any]:
+    """Reproduce the dict that ``log_dict_function_call_summary`` would capture when
     called from inside ``download_multiple_images_async``, so hashes stay stable.
     """
     inner: dict[str, str] = {
@@ -60,7 +58,72 @@ def _compute_images_cache_dir(
     metadata_dict["end_date"] = end_date
     metadata_dict["centroid_x"] = centroid_x
     metadata_dict["centroid_y"] = centroid_y
-    return pathlib.Path.home() / ".cache" / "agrigee_lite" / "images" / create_dict_hash(metadata_dict)
+    return metadata_dict
+
+
+def _compute_images_cache_hash(
+    satellite: AbstractSatellite,
+    start_date: str,
+    end_date: str,
+    centroid_x: float,
+    centroid_y: float,
+    invalid_images_threshold: float,
+    image_indices: list[int] | None,
+    max_retries_per_chunk: int,
+    crs: str | None,
+    scale: float | None = None,
+    dimensions: int | str | None = None,
+) -> str:
+    return create_dict_hash(
+        _images_cache_metadata_dict(
+            satellite=satellite,
+            start_date=start_date,
+            end_date=end_date,
+            centroid_x=centroid_x,
+            centroid_y=centroid_y,
+            invalid_images_threshold=invalid_images_threshold,
+            image_indices=image_indices,
+            max_retries_per_chunk=max_retries_per_chunk,
+            crs=crs,
+            scale=scale,
+            dimensions=dimensions,
+        )
+    )
+
+
+def _compute_images_cache_dir(
+    satellite: AbstractSatellite,
+    start_date: str,
+    end_date: str,
+    centroid_x: float,
+    centroid_y: float,
+    invalid_images_threshold: float,
+    image_indices: list[int] | None,
+    max_retries_per_chunk: int,
+    crs: str | None,
+    scale: float | None = None,
+    dimensions: int | str | None = None,
+) -> str:
+    """Compute the deterministic cache directory for a set of image download params.
+
+    Returns a local filesystem path (default) or an ``s3://...`` URI when the
+    S3 cache backend is active (``AGRIGEE_S3_BUCKET`` set — see
+    :mod:`agrigee_lite.cache.storage`).
+    """
+    cache_hash = _compute_images_cache_hash(
+        satellite=satellite,
+        start_date=start_date,
+        end_date=end_date,
+        centroid_x=centroid_x,
+        centroid_y=centroid_y,
+        invalid_images_threshold=invalid_images_threshold,
+        image_indices=image_indices,
+        max_retries_per_chunk=max_retries_per_chunk,
+        crs=crs,
+        scale=scale,
+        dimensions=dimensions,
+    )
+    return storage.path("images", cache_hash)
 
 
 def _as_date_str(value: pd.Timestamp | str) -> str:
@@ -84,9 +147,10 @@ def download_multiple_images(
     """Download raw satellite images (as GeoTIFF ZIPs) for a geometry and date range.
 
     Each image is saved as a ``.zip`` file in
-    ``~/.cache/agrigee_lite/images/<hash>/``, where the hash encodes all
-    relevant parameters so cached results are reused automatically on
-    subsequent calls.
+    ``~/.cache/agrigee_lite/images/<hash>/`` (or under an S3 bucket instead,
+    when ``AGRIGEE_S3_BUCKET`` is set — see :mod:`agrigee_lite.cache.storage`),
+    where the hash encodes all relevant parameters so cached results are
+    reused automatically on subsequent calls.
 
     Parameters
     ----------
@@ -228,16 +292,18 @@ async def _resolve_ee_image_collection(
     return image_names, image_indexes
 
 
-async def _download_url_to_path(
+async def _download_url_to_cache(
     session: aiohttp.ClientSession,
     url: str,
-    output_path: pathlib.Path,
+    cache_path: str,
 ) -> None:
     timeout = aiohttp.ClientTimeout(total=AIOHTTP_TIMEOUT_SECONDS)
     async with session.get(url, timeout=timeout) as response:
         response.raise_for_status()
         content = await response.read()
-    output_path.write_bytes(content)
+    # Storage writes (in particular S3 puts) are blocking I/O — run them off
+    # the event loop, same as the EE calls elsewhere in this module.
+    await asyncio.to_thread(storage.write_bytes, cache_path, content)
 
 
 async def _fetch_and_download_image(
@@ -247,7 +313,7 @@ async def _fetch_and_download_image(
     image_indexes: list[str],
     ee_geometry: ee.Geometry,
     session: aiohttp.ClientSession,
-    output_dir: pathlib.Path,
+    output_dir: str,
     semaphore: asyncio.Semaphore,
     max_retries_per_chunk: int,
     scale: float | None = None,
@@ -256,7 +322,8 @@ async def _fetch_and_download_image(
     """Resolve a single GEE download URL and save its ZIP payload to disk."""
     # Low priority: yields the shared gate to any waiting SITS chunk fetch
     # (see agrigee_lite/ee_priority.py) — imagery is secondary/best-effort.
-    async with EE_FETCH_GATE.priority(high_priority=False), semaphore:
+    # Wait for local admission first; a job's backlog must not reserve global slots.
+    async with semaphore, EE_FETCH_GATE.priority(high_priority=False):
         try:
             async for attempt in AsyncRetrying(
                 stop=stop_after_attempt(max_retries_per_chunk),
@@ -275,8 +342,8 @@ async def _fetch_and_download_image(
                         asyncio.to_thread(img.getDownloadURL, params),
                         timeout=180,
                     )
-                    file_path = output_dir / f"{image_names[chunk_index]}.zip"
-                    await _download_url_to_path(session, url, file_path)
+                    file_path = storage.child(output_dir, f"{image_names[chunk_index]}.zip")
+                    await _download_url_to_cache(session, url, file_path)
             logger.debug(
                 "Downloaded image %s (chunk %d).",
                 image_names[chunk_index],
@@ -305,7 +372,7 @@ async def _download_single_image_zip_async(
     satellite: SingleImageSatellite,
     ee_feature: ee.Feature,
     ee_geometry: ee.Geometry,
-    output_path: pathlib.Path,
+    output_path: str,
     force_redownload: bool,
     max_retries_per_chunk: int,
 ) -> list[str]:
@@ -316,14 +383,14 @@ async def _download_single_image_zip_async(
     single image and save it as ``<shortName>.zip`` in the cache dir.
     """
     image_name = satellite.shortName
-    file_path = output_path / f"{image_name}.zip"
+    file_path = storage.child(output_path, f"{image_name}.zip")
 
-    if file_path.exists():
+    if await asyncio.to_thread(storage.exists, file_path):
         if not force_redownload:
             return [image_name]
-        file_path.unlink()
+        await asyncio.to_thread(storage.unlink, file_path)
 
-    output_path.mkdir(parents=True, exist_ok=True)
+    await asyncio.to_thread(storage.ensure_dir, output_path)
     img = satellite.image(ee_feature).clip(ee_geometry)
 
     async with aiohttp.ClientSession() as session:
@@ -341,7 +408,7 @@ async def _download_single_image_zip_async(
                     ),
                     timeout=180,
                 )
-                await _download_url_to_path(session, url, file_path)
+                await _download_url_to_cache(session, url, file_path)
 
     return [image_name]
 
@@ -459,16 +526,17 @@ async def download_multiple_images_async(
     if not image_names:
         print("No valid image indices provided.")
         return []
-    output_path.mkdir(parents=True, exist_ok=True)
+    await asyncio.to_thread(storage.ensure_dir, output_path)
 
     if force_redownload:
-        for f in output_path.glob("*.zip"):
-            f.unlink()
+        for f in await asyncio.to_thread(storage.list_files, output_path, ".zip"):
+            await asyncio.to_thread(storage.unlink, f)
 
-    already_downloaded_stems = {x.stem for x in output_path.glob("*.zip")}
+    existing_zips = await asyncio.to_thread(storage.list_files, output_path, ".zip")
+    already_downloaded_stems = {storage.stem(f) for f in existing_zips}
     pending_chunks = sorted(i for i in range(len(image_indexes)) if image_names[i] not in already_downloaded_stems)
 
-    pbar = tqdm(total=len(pending_chunks), desc=f"Downloading images ({output_path.name})", unit="feature")
+    pbar = tqdm(total=len(pending_chunks), desc=f"Downloading images ({storage.name(output_path)})", unit="feature")
     if not pending_chunks:
         pbar.close()
         return image_names

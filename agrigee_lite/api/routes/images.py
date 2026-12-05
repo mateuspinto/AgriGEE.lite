@@ -8,7 +8,7 @@ from shapely.geometry import shape
 from agrigee_lite.api._jobs import JobStatus, JobType, job_store
 from agrigee_lite.api._models import ImagesRequest, ImagesResult, JobResponse
 from agrigee_lite.api._satellites import build_satellite
-from agrigee_lite.get.image import _compute_images_cache_dir, download_multiple_images_async
+from agrigee_lite.get.image import _compute_images_cache_dir, _compute_images_cache_hash, download_multiple_images_async
 
 router = APIRouter(prefix="/images", tags=["images"])
 logger = logging.getLogger(__name__)
@@ -41,7 +41,7 @@ async def _run_images_job(job_id: str, request: ImagesRequest) -> None:
         )
         from agrigee_lite.config import ASYNC_MAX_RETRIES_PER_CHUNK
 
-        cache_dir = str(_compute_images_cache_dir(
+        cache_dir = _compute_images_cache_dir(
             satellite=satellite,
             start_date=request.start_date,
             end_date=request.end_date,
@@ -53,7 +53,7 @@ async def _run_images_job(job_id: str, request: ImagesRequest) -> None:
             crs=None,
             scale=request.scale,
             dimensions=request.dimensions,
-        ))
+        )
         result = ImagesResult(dates=dates, cache_dir=cache_dir).model_dump()
         job_store.update_status(job_id, JobStatus.COMPLETED, result=result)
         logger.info(
@@ -69,7 +69,7 @@ def _images_job_hash(request: ImagesRequest) -> str:
 
     satellite = build_satellite(request.satellite.name, request.satellite.params)
     geometry = shape(request.geometry.model_dump())
-    return _compute_images_cache_dir(
+    return _compute_images_cache_hash(
         satellite=satellite,
         start_date=request.start_date,
         end_date=request.end_date,
@@ -81,7 +81,7 @@ def _images_job_hash(request: ImagesRequest) -> str:
         crs=None,
         scale=request.scale,
         dimensions=request.dimensions,
-    ).name
+    )
 
 
 @router.post("", response_class=JSONResponse, status_code=202, operation_id="submit_images_job")

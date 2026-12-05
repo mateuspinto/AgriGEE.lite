@@ -40,10 +40,22 @@ def _make_patched_lifespan(db_path: pathlib.Path):
 
 @pytest.fixture(scope="module")
 def client(tmp_path_factory):
+    from agrigee_lite.cache import backend as _cache_backend
+
     db_path = tmp_path_factory.mktemp("api_cache") / "test.duckdb"
     original = _api_module._lifespan
+    # The lifespan calls init_cache(), which sets a process-wide cache engine. Restore the
+    # previous state afterwards so later modules (tests/get, ...) don't silently run
+    # against this module's warm cache.
+    saved_duck, saved_pg = _cache_backend._duck_conn, _cache_backend._pg_engine
     _api_module._lifespan = _make_patched_lifespan(db_path)
     app = _api_module.create_app()
-    with TestClient(app) as c:
-        yield c
-    _api_module._lifespan = original
+    try:
+        with TestClient(app) as c:
+            yield c
+    finally:
+        _api_module._lifespan = original
+        test_conn = _cache_backend._duck_conn
+        if test_conn is not None and test_conn is not saved_duck:
+            test_conn.close()
+        _cache_backend._duck_conn, _cache_backend._pg_engine = saved_duck, saved_pg

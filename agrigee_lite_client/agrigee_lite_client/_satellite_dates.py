@@ -12,6 +12,19 @@ satellite *objects*, not JSON-serializable params, so it was never reachable
 through the `{name, params}` contract this table (and the REST API's
 SatelliteSpec) is built around.
 
+`MapBiomasTransitionC11` is absent for a narrower reason: its params *are*
+JSON-serializable, but its class lists are required and deliberately have no
+defaults (an unspecified transition would silently run someone else's
+question), so the generator cannot instantiate it. Its range is the static
+1900-01-01/2050-01-01 every date-independent product uses, and the REST API
+accepts it regardless — only this client-side lookup does not know it.
+
+The annual band stacks (`MapBiomasCoverageImageC11`,
+`MapBiomasSecondCropImageC11`, `MapBiomasPastureVigorImageC11`) are *not* in
+that category: their only param has a default, so the generator does reach them
+and they are listed below. Their range is the same static sentinel, because the
+year selection comes from the request window rather than from the class.
+
 Sentinel2 is the only satellite whose range depends on a constructor param
 (`use_sr`) rather than being fixed per class — handled explicitly in
 get_satellite_date_range() below rather than complicating this table's shape
@@ -57,6 +70,7 @@ SATELLITE_DATE_RANGES: dict[str, tuple[str, str]] = {
     'MERITDEM': ('1900-01-01', '2050-01-01'),
     'MapBiomas': ('1985-01-01', '2024-01-01'),
     'MapBiomasC11': ('1985-01-01', '2025-12-31'),
+    'MapBiomasCoverageImageC11': ('1900-01-01', '2050-01-01'),
     'MapBiomasCropCycles': ('2017-01-01', '2025-12-31'),
     'MapBiomasCropCyclesMean': ('1900-01-01', '2050-01-01'),
     'MapBiomasDeforestationSecondaryVegetation': ('1987-01-01', '2025-12-31'),
@@ -65,7 +79,9 @@ SATELLITE_DATE_RANGES: dict[str, tuple[str, str]] = {
     'MapBiomasPastureAge': ('1985-01-01', '2025-12-31'),
     'MapBiomasPastureVigor': ('2000-01-01', '2024-12-31'),
     'MapBiomasPastureVigorC11': ('2000-01-01', '2025-12-31'),
+    'MapBiomasPastureVigorImageC11': ('1900-01-01', '2050-01-01'),
     'MapBiomasSecondCrop': ('2000-01-01', '2025-12-31'),
+    'MapBiomasSecondCropImageC11': ('1900-01-01', '2050-01-01'),
     'Modis8Days': ('2000-02-18', '2050-01-01'),
     'ModisDaily': ('2000-02-24', '2050-01-01'),
     'NAIP': ('2003-01-01', '2050-01-01'),

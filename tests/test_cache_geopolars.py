@@ -7,6 +7,7 @@ import pandas as pd
 import polars as pl
 from shapely.geometry import Point, Polygon
 
+from agrigee_lite._geo_compat import normalize_geodataframe
 from agrigee_lite.cache.backend import (
     _ensure_sat_table_duck,
     _ensure_schema_duck,
@@ -65,7 +66,7 @@ def test_fetch_sits_batch_coverage_accepts_geopolars_points(tmp_path) -> None:
     satellite = Sentinel2(bands={"red"})
 
     geopandas_gdf = _make_requests(geometry)
-    geopolars_gdf = gpl.from_geopandas(geopandas_gdf)
+    geopolars_gdf = normalize_geodataframe(geopandas_gdf)
     prepared = sanitize_and_prepare_input_gdf(geopolars_gdf, satellite, "original_index")
 
     _assert_expected_coverage(conn, prepared, geometry)
@@ -78,8 +79,36 @@ def test_fetch_sits_batch_coverage_accepts_geopolars_polygons(tmp_path) -> None:
     satellite = Sentinel2(bands={"red"})
 
     geopandas_gdf = _make_requests(geometry)
-    geopolars_gdf = gpl.from_geopandas(geopandas_gdf)
+    geopolars_gdf = normalize_geodataframe(geopandas_gdf)
     prepared = sanitize_and_prepare_input_gdf(geopolars_gdf, satellite, "original_index")
 
     _assert_expected_coverage(conn, prepared, geometry)
+    conn.close()
+
+
+def test_store_sits_polars_skips_frames_without_timestamp(tmp_path) -> None:
+    """Date-independent products return a summary row with no timestamp; caching them
+    must be a no-op rather than a crash (the API runs with the cache always on)."""
+    conn = _make_duckdb_conn(tmp_path)
+    summary = pl.DataFrame(
+        {
+            "transitionedHectares": [12.5],
+            "firstTransitionYear": [1998],
+            "lastTransitionYear": [2012],
+            "validPixelsCount": [139.0],
+        }
+    )
+
+    job_id = store_sits_polars(
+        conn,
+        summary,
+        Point(-55.85, -12.65),
+        "1900-01-01",
+        "2050-01-01",
+        Sentinel2(bands={"red"}),
+        None,
+        1_000,
+    )
+
+    assert job_id is None
     conn.close()

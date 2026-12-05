@@ -26,7 +26,7 @@ import ee
 ee.Initialize()
 
 # Load your area of interest
-gdf = gpd.read_parquet("data/sample.parquet")
+gdf = gpd.read_parquet("agrigee_lite/data/sample.parquet")
 geometry = gdf.iloc[0].geometry
 
 # Define satellite and download time series
@@ -37,6 +37,15 @@ time_series = agl.get.sits(geometry, "2022-10-01", "2023-10-01", satellite)
 This example demonstrates the library's core philosophy: **spatial data analysis should be simple and fast**. Public multi-geometry APIs still accept [GeoPandas](https://geopandas.org/en/stable/) inputs, but the internal execution path now uses **GeoPolars**. SITS downloads return **Polars DataFrames**.
 
 ### Advanced Capabilities
+
+SITS and imagery downloads share a priority gate controlled by
+`AGRIGEE_EE_INTERACTIVE_CONCURRENCY`. Waiting SITS chunks take precedence over
+waiting imagery chunks. Both paths acquire their per-job semaphore before the
+global gate, so a locally blocked backlog does not reserve global capacity.
+Already-running imagery is not preempted.
+
+Offline regression for admission order (no Earth Engine credentials or geo stack):
+`python -m pytest --noconftest -q tests/test_fetch_admission.py`.
 
 You can also download temporal aggregations, such as spatial median aggregations of vegetation indices from multiple satellites:
 
@@ -77,6 +86,7 @@ The core package currently keeps `geopandas` as a required dependency for compat
 | `api` | `fastapi[standard]`, `uvicorn[standard]` | REST API server (`agl_api`) |
 | `mcp` | `fastapi[standard]`, `uvicorn[standard]`, `fastmcp` | MCP server for LLM agents (`agl_mcp`) |
 | `postgis` | `psycopg2-binary` | PostGIS database backend for the SITS cache |
+| `s3` | `smart_open[s3]` | S3 backend for the image/SITS file cache |
 
 Install any combination of extras:
 
@@ -143,6 +153,30 @@ agl_api
 ```
 
 The database `agrigeelite` is created automatically if it does not exist.
+
+Any PostgreSQL 13+ instance with the PostGIS extension available works here, including **Amazon RDS for PostgreSQL** — point `AGRIGEE_PG_HOST` at the RDS endpoint and the rest is unchanged.
+
+### File cache backend (image downloads)
+
+Downloaded satellite images (GeoTIFF ZIPs) are cached separately from the SITS database, keyed by a hash of the download parameters.
+
+**Default — local disk** (no configuration needed):
+
+Files are stored under `~/.cache/agrigee_lite/images/<hash>/`.
+
+**S3** (recommended for production / multi-instance deployments):
+
+Install the `s3` extra and set `AGRIGEE_S3_BUCKET` before starting the API or running downloads. AWS credentials and region are resolved through the standard `boto3` credential chain (environment variables, shared config, or an instance profile) — no extra configuration needed there:
+
+```bash
+pip install "agrigee_lite[s3]"
+
+export AGRIGEE_S3_BUCKET=my-agrigee-cache-bucket
+export AGRIGEE_S3_PREFIX=agrigee_lite   # optional, this is the default
+agl_api
+```
+
+Cached ZIPs are then written to `s3://my-agrigee-cache-bucket/agrigee_lite/images/<hash>/` instead of the local disk.
 
 ### API endpoints
 
@@ -419,6 +453,7 @@ If you're an artist interested in creating a new mascot design, we'd love to mak
 - [x] **REST API**: FastAPI server with async job system, Swagger UI, and downloadable results
 - [x] **MCP server**: FastMCP-based server exposing the REST API as tools for LLM agents
 - [x] **SITS Cache**: DuckDB (default) and PostGIS backends for caching downloaded time series
+- [x] **Image Cache**: local disk (default) and S3 backends for caching downloaded image ZIPs
 
 ### 🚧 In Development
 - [ ] **Enhanced Visualizations**: plotly-based interactive plotting

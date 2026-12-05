@@ -30,7 +30,7 @@ class AbstractSatellite:
     selectedIndices : list of (str, str, str)
         Spectral indices to compute, as
         ``(ee_expression, index_name, output_column_name)`` triples.
-    pixelSize : int
+    pixelSize : float
         Native spatial resolution in metres.
     startDate, endDate : str
         ISO-8601 date strings bounding the sensor's valid time range.
@@ -46,7 +46,7 @@ class AbstractSatellite:
         self.selectedBands: list[tuple[str, str]] = []
         self.selectedIndices: list[tuple[str, str, str]] = []
         self.imageCollectionName: str = ""
-        self.pixelSize: int = 0
+        self.pixelSize: float = 0
         self.toDownloadSelectors: list[str] = []
 
     def imageCollection(self, ee_feature: ee.Feature) -> ee.ImageCollection:

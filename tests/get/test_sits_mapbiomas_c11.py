@@ -14,6 +14,9 @@ from shapely.geometry import box
 
 import agrigee_lite as agl
 
+# Hits Earth Engine; skipped unless credentials are configured (see tests/conftest.py).
+pytestmark = pytest.mark.integration
+
 # Soy/corn field near Sinop, MT: double-cropped, and inside every module's extent.
 FIELD_GEOMETRY = box(-55.02, -13.02, -54.98, -12.98)
 
@@ -57,10 +60,10 @@ def test_second_crop_on_a_double_cropped_field_is_mostly_corn(second_crop: pl.Da
     assert second_crop.get_column("cornSecondCrop").min() > 0.5
 
 
-def test_second_crop_before_the_product_starts_is_empty() -> None:
-    """The product begins in 2000; earlier years are clipped away, not clamped."""
-    df = agl.get.sits(FIELD_GEOMETRY, "1990-01-01", "1995-12-31", agl.sat.MapBiomasSecondCrop())
-    assert df.is_empty()
+def test_second_crop_before_the_product_starts_is_rejected() -> None:
+    """The product begins in 2000; a window entirely before it is rejected, not clamped."""
+    with pytest.raises(ValueError, match="does not intersect"):
+        agl.get.sits(FIELD_GEOMETRY, "1990-01-01", "1995-12-31", agl.sat.MapBiomasSecondCrop())
 
 
 def test_crop_cycles_returns_one_row_per_requested_year(crop_cycles: pl.DataFrame) -> None:
@@ -72,10 +75,10 @@ def test_crop_cycles_fractions_sum_to_one(crop_cycles: pl.DataFrame) -> None:
     assert all(abs(total - 1) < 1e-6 for total in totals), totals
 
 
-def test_crop_cycles_before_2017_is_empty() -> None:
+def test_crop_cycles_before_2017_is_rejected() -> None:
     """Unlike the other MapBiomas sources this one is Sentinel-derived and starts in 2017."""
-    df = agl.get.sits(FIELD_GEOMETRY, "2010-01-01", "2015-12-31", agl.sat.MapBiomasCropCycles())
-    assert df.is_empty()
+    with pytest.raises(ValueError, match="does not intersect"):
+        agl.get.sits(FIELD_GEOMETRY, "2010-01-01", "2015-12-31", agl.sat.MapBiomasCropCycles())
 
 
 def test_mean_crop_cycles_agrees_with_the_annual_product(crop_cycles: pl.DataFrame) -> None:
@@ -120,11 +123,12 @@ def test_coverage_on_a_soybean_field_is_classified_as_soybean() -> None:
     assert 39 in df.get_column("class").to_list()
 
 
-def test_mining_reports_iron_at_carajas() -> None:
-    """Carajás is an iron ore mine, and 102 is iron in the substance hierarchy."""
+def test_mining_reports_a_substance_code_at_carajas() -> None:
+    """Carajás is an active mine. MapBiomas has not published the substance code
+    table yet, so only the documented shape of the code (four digits) is checked."""
     df = agl.get.sits(MINE_GEOMETRY, "2020-01-01", "2022-12-31", agl.sat.MapBiomasMining())
     assert not df.is_empty()
-    assert all(str(code).endswith("102") for code in df.get_column("class").to_list())
+    assert all(1000 <= code <= 9999 for code in df.get_column("class").to_list())
 
 
 def test_mining_is_empty_where_there_is_no_mining() -> None:

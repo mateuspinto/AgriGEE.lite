@@ -44,7 +44,7 @@ class NAIP(OpticalSatellite):
         super().__init__()
 
         self.imageCollectionName: str = "USDA/NAIP/DOQQ"
-        self.pixelSize: int = 1
+        self.pixelSize: float = 1
         self.startDate: str = "2003-01-01"
         self.endDate: str = "2050-01-01"
         self.shortName: str = "naip"

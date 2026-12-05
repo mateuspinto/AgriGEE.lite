@@ -4,7 +4,7 @@ import h3
 import pandas as pd
 from shapely.geometry import MultiPolygon, Point, Polygon
 
-from agrigee_lite._geo_compat import to_geopandas_geodataframe
+from agrigee_lite._geo_compat import normalize_geodataframe, to_geopandas_geodataframe
 from agrigee_lite.misc import create_gdf_hash, h3_clustering, simplify_gdf
 
 
@@ -104,7 +104,7 @@ def test_h3_clustering_sorts_rows_and_assigns_cluster_ids() -> None:
 
 def test_h3_clustering_accepts_geopolars_input() -> None:
     geopandas_gdf = _point_gdf()
-    geopolars_gdf = gpl.from_geopandas(geopandas_gdf)
+    geopolars_gdf = normalize_geodataframe(geopandas_gdf)
 
     clustered = h3_clustering(geopolars_gdf, coarse_resolution=5, fine_resolution=8)
     clustered_gdf = to_geopandas_geodataframe(clustered).reset_index(drop=True)
@@ -119,7 +119,7 @@ def test_create_gdf_hash_matches_between_backends() -> None:
         start_date=pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03"]),
         end_date=pd.to_datetime(["2024-01-10", "2024-01-11", "2024-01-12"]),
     )
-    geopolars_gdf = gpl.from_geopandas(geopandas_gdf)
+    geopolars_gdf = normalize_geodataframe(geopandas_gdf)
 
     geopandas_hash = create_gdf_hash(geopandas_gdf, "start_date", "end_date")
     geopolars_hash = create_gdf_hash(geopolars_gdf, "start_date", "end_date")

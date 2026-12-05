@@ -24,11 +24,17 @@ class ChirpsAnnualRainfall(DataSourceSatellite):
 
     ``validPixelsCount`` carries the pixel count the spatial reduction ran
     over, so a caller can tell a geometry smaller than one CHIRPS cell (very
-    common: 5.5 km is larger than most paddocks) from a full reduction.  With
-    ``bestEffort`` such a geometry still returns its containing cell's value.
+    common: 5.5 km is larger than most paddocks) from a full reduction.  Such a
+    geometry reports **zero**: ``Reducer.count`` counts pixels whose centre
+    falls inside the region, and a sub-cell paddock contains no pixel centre.
+    Its rainfall is still correct — ``Reducer.mean`` falls back to the value of
+    the cell the geometry sits in — so a zero count means "this is the
+    containing cell's total", not "no data".  It must therefore never be used
+    to drop a row.
 
     Years outside coverage are clipped away, so a wider date range simply
-    yields the available years.
+    yields the available years — and the calendar year in progress is excluded,
+    since a partial sum is not an annual total.
 
     Parameters
     ----------
@@ -52,7 +58,7 @@ class ChirpsAnnualRainfall(DataSourceSatellite):
     ) -> None:
         super().__init__()
         self.imageCollectionAsset: str = "UCSB-CHG/CHIRPS/DAILY"
-        self.pixelSize: int = 5566
+        self.pixelSize: float = 5566
         self.startDate = "1981-01-01"
         # Open-ended product, so this is the same far-future sentinel the other
         # still-operational sources use. It must not be left empty: the temporal
@@ -90,7 +96,7 @@ class ChirpsAnnualRainfall(DataSourceSatellite):
         max_pixels = ee_get_number_of_pixels(ee_geometry, subsampling_max_pixels_, self.pixelSize)
 
         indexnum = ee.Feature(ee_feature).get("0")
-        years = self._years_in_coverage(ee.Feature(ee_feature))
+        years = self._years_in_coverage(ee.Feature(ee_feature), self._last_complete_year(daily))
 
         def _feat_for_year(year: ee.Number) -> ee.Feature:
             year_number = ee.Number(year).toInt()
@@ -120,27 +126,39 @@ class ChirpsAnnualRainfall(DataSourceSatellite):
                     bestEffort=True,
                 ).get(year_str)
             )
-            # Zero images in the window means the year is outside the archive,
-            # whatever the pixel count says.
-            available = window.size().gt(0)
-
             return ee.Feature(
                 None,
                 {
                     "00_indexnum": indexnum,
                     "01_timestamp": ee.String(year_str).cat("-01-01"),
                     "10_rainfallMm": reduced.get(year_str),
-                    "99_validPixelsCount": ee.Algorithms.If(available, pixel_count, 0),
+                    "99_validPixelsCount": pixel_count,
                 },
             )
 
-        features = ee.FeatureCollection(years.map(_feat_for_year))
-        return features.filter(ee.Filter.gt("99_validPixelsCount", 0))
+        return ee.FeatureCollection(years.map(_feat_for_year))
 
-    def _years_in_coverage(self, ee_feature: ee.Feature) -> ee.List:
+    @staticmethod
+    def _last_complete_year(daily: ee.ImageCollection) -> ee.Number:
+        """The most recent year the archive covers from January to December.
+
+        CHIRPS is open-ended and runs a few weeks behind, so the calendar year
+        in progress is always partial.  Summing it anyway would report, say,
+        seven months of rain as an annual total — which a rainfall-adjusted
+        trend would read as a drought.  Bounding the year list here is also
+        what keeps missing years out of the result without a post-hoc filter:
+        an empty window has no bands at all, so it cannot be summed into
+        anything meaningful.
+        """
+        last_date = ee.Date(daily.aggregate_max("system:time_start"))
+        last_year = ee.Number(last_date.get("year"))
+        complete = last_date.get("month").eq(12).And(last_date.get("day").eq(31))
+        return ee.Number(ee.Algorithms.If(complete, last_year, last_year.subtract(1)))
+
+    def _years_in_coverage(self, ee_feature: ee.Feature, last_available_year: ee.Number) -> ee.List:
         """Return the requested years clipped to the product's coverage, empty when they do not overlap."""
         first_year = ee.Number(self.firstYear)
-        last_year = ee.Number(self.lastYear)
+        last_year = ee.Number(self.lastYear).min(last_available_year)
 
         start_year = ee.Number(ee.Date(ee_feature.get("s")).get("year")).max(first_year).min(last_year)
         end_year = ee.Number(ee.Date(ee_feature.get("e")).get("year")).min(last_year).max(first_year)
